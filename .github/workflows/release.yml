@@ -53,6 +53,15 @@ jobs:
             helm template "$dir" > /dev/null
             helm template "$dir" --set ingress.enabled=true --set persistence.enabled=false > /dev/null
             if [ "$dir" = dusk ]; then
+              restored=$(helm template dusk "$dir" --set-string persistence.existingClaim=dusk-restored-data)
+              if grep -q '^kind: PersistentVolumeClaim$' <<< "$restored"; then
+                echo "::error::Dusk restore must reuse the supplied claim without creating a PVC"
+                exit 1
+              fi
+              if ! grep -Eq '^[[:space:]]+claimName: dusk-restored-data$' <<< "$restored"; then
+                echo "::error::Dusk restore Deployment must mount dusk-restored-data"
+                exit 1
+              fi
               app=$(helm show chart "$dir" | awk '/^appVersion:/ {print $2}')
               if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' <<< "$app"; then
                 echo "::error::Dusk appVersion must be an exact container tag without the git tag's v prefix, got $app"
