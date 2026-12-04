@@ -1,0 +1,172 @@
+name: Release Dusk chart
+
+on:
+  workflow_dispatch:
+    inputs:
+      chart:
+        description: Which chart to release
+        type: choice
+        default: dusk
+        options:
+          - dusk
+      bump:
+        description: Which part of the chart version to bump
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      app_version:
+        description: Dusk image version, optionally prefixed with v. Leave blank to keep appVersion.
+        type: string
+        required: false
+  pull_request:
+
+concurrency:
+  group: dusk-chart-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: oci://ghcr.io/nerdswhofish/charts
+
+jobs:
+  lint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Lint and render the Dusk chart
+        run: |
+          helm lint --strict dusk
+          helm template dusk > /dev/null
+          helm template dusk --set ingress.enabled=true --set persistence.enabled=false > /dev/null
+          app=$(yq '.appVersion' dusk/Chart.yaml)
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' <<< "$app"
+
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Dispatch releases from main."
+          exit 1
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Validate and prepare the release
+        id: version
+        env:
+          CHART: ${{ inputs.chart }}
+          BUMP: ${{ inputs.bump }}
+          APP_VERSION: ${{ inputs.app_version }}
+        run: |
+          if [[ "$CHART" != dusk ]]; then
+            echo "::error::Only the Dusk chart releases to OCI from this workflow."
+            exit 1
+          fi
+
+          current=$(yq '.version' dusk/Chart.yaml)
+          IFS=. read -r major minor patch <<< "$current"
+          case "$BUMP" in
+            major) major=$((major+1)); minor=0; patch=0 ;;
+            minor) minor=$((minor+1)); patch=0 ;;
+            patch) patch=$((patch+1)) ;;
+            *) echo "::error::Select a patch, minor or major bump."; exit 1 ;;
+          esac
+          export NEXT_VERSION="${major}.${minor}.${patch}"
+          tag="dusk-$NEXT_VERSION"
+
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "::error::Tag $tag already exists."
+            exit 1
+          fi
+
+          # A version on main without a package means its publish job needs a retry.
+          helm show chart "$REGISTRY/dusk" --version "$current" > /dev/null
+
+          if [[ -z "$APP_VERSION" ]]; then
+            APP_VERSION=$(yq '.appVersion' dusk/Chart.yaml)
+          else
+            APP_VERSION="${APP_VERSION#v}"
+          fi
+          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::appVersion must be an exact Dusk image tag."
+            exit 1
+          fi
+          export APP_VERSION
+          yq -i '.version = strenv(NEXT_VERSION) | .appVersion = strenv(APP_VERSION)' dusk/Chart.yaml
+
+          helm lint --strict dusk
+          helm package dusk --destination "$RUNNER_TEMP"
+          rendered=$(helm template dusk "$RUNNER_TEMP/$tag.tgz")
+          repository=$(yq '.image.repository' dusk/values.yaml)
+          grep -F "image: \"${repository}:${APP_VERSION}\"" <<< "$rendered" > /dev/null
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Commit and tag the chart version
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add dusk/Chart.yaml
+          git commit -m "chore(dusk): release ${TAG#dusk-}"
+          git tag -a "$TAG" -m "$TAG"
+          git push --atomic origin HEAD:main "refs/tags/$TAG"
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Publish the tagged chart
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dist=$(mktemp -d)
+          helm package dusk --destination "$dist"
+          mkdir "$dist/published"
+          if helm pull "$REGISTRY/dusk" --version "${TAG#dusk-}" \
+            --untar --untardir "$dist/published" > "$dist/pull.log" 2>&1; then
+            mkdir "$dist/expected"
+            tar -xzf "$dist/$TAG.tgz" -C "$dist/expected"
+            diff -qr "$dist/expected/dusk" "$dist/published/dusk"
+            echo "$TAG is already published with the tagged contents."
+          elif grep -Fq "ghcr.io/nerdswhofish/charts/dusk:${TAG#dusk-}: not found" "$dist/pull.log"; then
+            printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io \
+              --username "$GITHUB_ACTOR" --password-stdin
+            helm push "$dist/$TAG.tgz" "$REGISTRY"
+            helm registry logout ghcr.io
+          else
+            cat "$dist/pull.log"
+            exit 1
+          fi
+      - name: Verify the public chart
+        run: |
+          helm show chart "$REGISTRY/dusk" --version "${TAG#dusk-}"

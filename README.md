@@ -1,19 +1,20 @@
 # Nerds Who Fish Helm charts
 
-Public Helm packages at [charts.nerdswhofish.com](https://charts.nerdswhofish.com).
-Chart source stays with its application; this repository stores released packages and publishes the Helm index to Cloudflare R2.
+This repository publishes Fjord to the public Helm index at [charts.nerdswhofish.com](https://charts.nerdswhofish.com) and Dusk to GitHub Container Registry (GHCR).
 
 ```sh
 helm repo add nerdswhofish https://charts.nerdswhofish.com
 helm repo update
 helm search repo nerdswhofish
+helm show chart oci://ghcr.io/nerdswhofish/charts/dusk
 ```
 
 | Chart | Source and installation |
 | --- | --- |
 | Fjord | [NerdsWhoFish/fjord](https://github.com/NerdsWhoFish/fjord/tree/main/charts/fjord) |
+| Dusk | [Dusk chart guide](dusk/README.md) |
 
-## Publish a chart
+## Publish an application-owned chart to R2
 
 Register its name and source repository in `publishers.json`.
 Its `Chart.yaml` must include that repository's HTTPS URL in `sources`.
@@ -38,6 +39,18 @@ Packages are committed under `packages/<name>/`.
 Reusing a version with different contents fails.
 Repackaging identical contents preserves the original archive.
 Concurrent publishers retry against the newest Git head.
+
+## Publish the Dusk chart to GHCR
+
+Dispatch the `Release Dusk chart` workflow from `main`.
+Select the chart version bump and optionally supply the Dusk image version.
+Chart versions are independent of image versions.
+The workflow validates the chart and commits and tags the version together before publishing to `oci://ghcr.io/nerdswhofish/charts/dusk`.
+
+The workflow uses its `GITHUB_TOKEN`.
+The public `charts/dusk` package must grant this repository Write under **Manage Actions access**.
+If publication fails after the Git refs are created, rerun the failed jobs in that workflow run.
+The publish job uses the existing tag and checks the contents before accepting an already-published version.
 
 ## R2 setup
 
@@ -73,3 +86,8 @@ helm repo index dist --url https://charts.nerdswhofish.com
 
 `dist` must be empty before generating it.
 CI also checks package immutability against the previous commit and runs `helm lint --strict`.
+
+## License
+
+The Dusk chart is under [Apache 2.0](dusk/LICENSE).
+The repository tooling is under the [MIT License](LICENSE).
