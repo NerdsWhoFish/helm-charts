@@ -13,7 +13,7 @@ func TestSyncUploadsIndexLastAndRejectsChangedObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"missing", "different", "denied", "upload-failed"} {
+	for _, scenario := range []string{"missing", "unchanged", "different", "denied", "upload-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.Mkdir(filepath.Join(dir, "dist"), 0755); err != nil {
@@ -34,6 +34,9 @@ case "$*" in
   *"s3api head-object"*)
     case "$SCENARIO" in
       missing|upload-failed) echo "An error occurred (404)" >&2; exit 1;;
+      unchanged)
+        digest="$(sha256sum dist/fjord-1.0.0.tgz | cut -d ' ' -f 1)"
+        printf '{"Metadata":{"sha256":"%s"}}\n' "$digest";;
       different) echo '{"Metadata":{"sha256":"different"}}';;
       denied) echo "An error occurred (403)" >&2; exit 1;;
     esac;;
@@ -57,16 +60,20 @@ esac
 				"AWS_ACCESS_KEY_ID=test", "AWS_SECRET_ACCESS_KEY=test",
 				"SCENARIO="+scenario, "UPLOAD_LOG="+logfile)
 			out, err := cmd.CombinedOutput()
-			if scenario == "missing" && err != nil {
+			expectedUploads := map[string]string{
+				"missing":   "archive\npage\nindex\n",
+				"unchanged": "page\nindex\n",
+			}[scenario]
+			if expectedUploads != "" && err != nil {
 				t.Fatalf("%s: %v", out, err)
 			}
-			if scenario != "missing" && err == nil {
+			if expectedUploads == "" && err == nil {
 				t.Fatal("failure was ignored")
 			}
 			uploads, _ := os.ReadFile(logfile)
-			if scenario == "missing" {
-				if string(uploads) != "archive\npage\nindex\n" {
-					t.Fatalf("wrong order: %q", uploads)
+			if expectedUploads != "" {
+				if string(uploads) != expectedUploads {
+					t.Fatalf("uploads = %q, want %q", uploads, expectedUploads)
 				}
 			} else if strings.Contains(string(uploads), "index") {
 				t.Fatal("index published after failure")
