@@ -47,9 +47,15 @@ Dusk {{ .Chart.AppVersion }} is installed as {{ include "dusk.fullname" . }}.
 {{- else }}
 
 4. Data lives on PVC {{ include "dusk.claimName" . }}, mounted at {{ .Values.dusk.dataDir }}.
-{{- if not .Values.persistence.existingClaim }}
-   Helm deletes it on uninstall. Back it up, or reinstall with
-   persistence.existingClaim to keep it.
+{{- if .Values.persistence.existingClaim }}
+   Helm leaves this existing PVC in place on uninstall. Manage it separately.
+{{- else if .Values.persistence.retain }}
+   Helm keeps this PVC on uninstall. To reuse it, reinstall with
+   persistence.existingClaim={{ include "dusk.claimName" . }}. To reset Dusk,
+   explicitly delete the PVC after uninstalling.
+{{- else }}
+   Helm deletes this PVC on uninstall. Back it up before uninstalling if you
+   need to preserve its data.
 {{- end }}
 {{- end }}
 
