@@ -81,3 +81,70 @@ esac
 		})
 	}
 }
+
+func TestVerifyPublicRepositoryChecksIndexAndArchives(t *testing.T) {
+	script, err := filepath.Abs("../../scripts/verify-public.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const index = "apiVersion: v1\nentries:\n  fjord:\n  - name: fjord\n    version: 1.0.0\n"
+	for _, scenario := range []struct {
+		name        string
+		publicIndex string
+	}{
+		{name: "stale index", publicIndex: "apiVersion: v1\nentries: {}\n"},
+		{name: "matching index", publicIndex: index},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, subdir := range []string{"dist", "public"} {
+				if err := os.Mkdir(filepath.Join(dir, subdir), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for file, content := range map[string]string{
+				"dist/index.yaml":        index,
+				"public/index.yaml":      scenario.publicIndex,
+				"dist/fjord-1.0.0.tgz":   "archive",
+				"public/fjord-1.0.0.tgz": "archive",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for file, content := range map[string]string{
+				"helm": "#!/usr/bin/env bash\nexit 0\n",
+				"curl": `#!/usr/bin/env bash
+set -eu
+while [[ "$1" != https://charts.nerdswhofish.com/* ]]; do
+  shift
+done
+test "$2" = --output
+cp "public/${1##*/}" "$3"
+`,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("bash", script)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(),
+				"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"RUNNER_TEMP="+dir)
+			out, err := cmd.CombinedOutput()
+			if scenario.publicIndex != index {
+				if err == nil || !strings.Contains(string(out), "Public Helm index differs") {
+					t.Fatalf("expected a public index mismatch, got %v: %s", err, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", out, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "downloaded-chart.tgz")); err != nil {
+				t.Fatalf("archive was not downloaded: %v", err)
+			}
+		})
+	}
+}
