@@ -47,6 +47,12 @@ require_text 'kind: PersistentVolumeClaim' "$deleted"
 reject_text 'helm.sh/resource-policy: keep' "$deleted"
 require_text 'Helm deletes this claim on uninstall.' "$deleted"
 
+annotated="$(render --set persistence.retain=false --set-string 'persistence.annotations.helm\.sh/resource-policy=keep')"
+require_text 'kind: PersistentVolumeClaim' "$annotated"
+require_text 'helm.sh/resource-policy: keep' "$annotated"
+require_text 'Helm retains this claim on uninstall.' "$annotated"
+reject_text 'Helm deletes' "$annotated"
+
 existing="$(render --set persistence.existingClaim=restored-dusk)"
 require_text 'claimName: restored-dusk' "$existing"
 reject_text 'kind: PersistentVolumeClaim' "$existing"

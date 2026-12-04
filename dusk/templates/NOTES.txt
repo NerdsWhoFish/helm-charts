@@ -48,7 +48,8 @@ Dusk {{ .Chart.AppVersion }} is installed as {{ include "dusk.fullname" . }}.
 
 4. Data lives on PVC {{ include "dusk.claimName" . }}, mounted at {{ .Values.dusk.dataDir }}.
 {{- if not .Values.persistence.existingClaim }}
-{{- if .Values.persistence.retain }}
+{{- $resourcePolicy := get (.Values.persistence.annotations | default dict) "helm.sh/resource-policy" | toString | trim | lower }}
+{{- if or .Values.persistence.retain (eq $resourcePolicy "keep") }}
    Helm retains this claim on uninstall. Delete the claim separately to reset
    Dusk and remove its stored data.
 {{- else }}
