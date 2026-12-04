@@ -9,3 +9,6 @@
 .project
 .idea/
 .vscode/
+
+# Local chart regression checks.
+tests/
