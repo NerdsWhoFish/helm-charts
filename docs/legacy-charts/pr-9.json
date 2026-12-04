@@ -1,0 +1,57 @@
+{
+  "source": "NerdsWhoFish/charts",
+  "replacement": "https://github.com/NerdsWhoFish/helm-charts/pull/20",
+  "pull_request": {
+    "id": 5641394090,
+    "number": 9,
+    "title": "ci(dusk): check restored volumes in the PR Helm gate",
+    "author": "nerdswhofish-hive[bot]",
+    "created_at": "2026-12-04T06:13:35Z",
+    "updated_at": "2026-12-04T13:01:04Z",
+    "base": "1a43a69dcce372ed6770b9294a9a259a884c3fdf",
+    "head": "4f866b273224d008d12cb7595a1fdf5d0010e4dd",
+    "body": "The PR Helm gate now renders Dusk with `persistence.existingClaim=dusk-restored-data` and fails if the Deployment does not mount that claim or if the chart creates a PVC. This covers the configuration operators use to start Dusk on restored data. The existing `appVersion` validation still runs.\n\nCloses NerdsWhoFish/helm-charts#9."
+  },
+  "issue_comments": [
+    {
+      "id": 7403217585,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T06:14:02Z",
+      "updated_at": "2026-12-04T13:01:04Z",
+      "body": "<!-- hive:status -->\n**Hive status** \u2014 updated in place; edits do not notify. Full history is in the Activity Monitor.\n\n<!-- hive:status:section=agent-note:awaiting-ci -->\nhive/awaiting-ci\n\nThe PR Helm gate now checks that Dusk uses the supplied restore claim and renders no PVC. Validation is delegated to GitHub Actions.\n\n---\n🐝 **Hive Agent**: `scanner` | **Instance:** `hive-warm-wolf` | **SHA:** `cb2acc3be67047b365e789c5e68a9828b6a58ba7`\n<!-- hive:origin hive=hive-warm-wolf at=2026-12-04T06:13:52Z -->\n<!-- /hive:status:section -->\n\n<!-- hive:status:section=sentinel -->\n<!-- hive-sentinel-notice 4f866b273224d008d12cb7595a1fdf5d0010e4dd -->\nℹ️ **Sentinel:** informational, author is trusted (hive agent), merge is not blocked. Head `4f866b273224` matched:\n- `sensitive_path`: changes 1 sensitive path(s) (`.github/workflows/release.yml`)\n\nNo `sentinel-alert` label was added. The finding is recorded in the dashboard Security tab and `/api/sentinel`; set `sentinel.trusted_authors_block: true` to block trusted authors too.\n<!-- /hive:status:section -->\n"
+    },
+    {
+      "id": 7408944366,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T10:36:11Z",
+      "updated_at": "2026-12-04T10:36:11Z",
+      "body": "<!-- hive:stage-needs-decision -->\nNeeds a decision, not a merge:\n- the reviewer swarm returned `requires_human` @4f866b2\n- the review found: the reviewer marked this change high-risk\n- reviewer question: @TheOutdoorProgrammer, can you sign off on this change to the release workflow's PR gate?\n- the automerge lane will not merge this unattended\n\n\nHead: verdict requires_human @4f866b2, 2/2 checks green, soak 30m0s elapsed.\n\n**What to do:** approve this head (`4f866b2`) to merge as-is \u2014 a GitHub **Approve** review, or a `/hive approve` reply posted after the verdict \u2014 or leave a *changes requested* review (or reply `/hive decision <what to change>`) and the hive will push the fix.\n\n<sub>Clear the cause and the hive re-evaluates on its next pass; the stage moves to `stage/090-ready-for-human-merge`, `stage/095-pre-merge-soak` or the merge queue on its own. Approval does not bypass CI, hold labels or other merge gates.</sub>"
+    },
+    {
+      "id": 7412231119,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T13:00:37Z",
+      "updated_at": "2026-12-04T13:00:37Z",
+      "body": "/lgtm\n\nPosted by @TheOutdoorProgrammer from the Hive dashboard; the merge gate decides from here.\n<!-- hive:pr-approval head=4f866b273224d008d12cb7595a1fdf5d0010e4dd by=theoutdoorprogrammer -->"
+    },
+    {
+      "id": 7412231710,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T13:00:38Z",
+      "updated_at": "2026-12-04T13:00:38Z",
+      "body": "/approve\n\nPosted by @TheOutdoorProgrammer from the Hive dashboard; the merge gate decides from here.\n<!-- hive:pr-approval head=4f866b273224d008d12cb7595a1fdf5d0010e4dd by=theoutdoorprogrammer -->"
+    }
+  ],
+  "reviews": [
+    {
+      "id": 6187423215,
+      "author": "nerdswhofish-hive[bot]",
+      "submitted_at": "2026-12-04T10:33:30Z",
+      "state": "COMMENTED",
+      "commit_id": "4f866b273224d008d12cb7595a1fdf5d0010e4dd",
+      "body": "**Decision needed:** @TheOutdoorProgrammer, can you sign off on this change to the release workflow's PR gate?\n\n<!-- hive-verdict: needs-decision -->\n<!-- hive-decision-question: @TheOutdoorProgrammer, can you sign off on this change to the release workflow's PR gate? -->\n<!-- hive-decision-risk: high -->\n\nPer #4, the lint job checks that Dusk mounts the supplied claim and renders no PVC. I ran the lint script with Helm 3.19.0 and verified that it rejects both a wrong claim name and an extra PVC. The Hive App’s diff is confined to the lint step of the read-only PR job."
+    }
+  ],
+  "review_threads": [],
+  "review_comments": []
+}
