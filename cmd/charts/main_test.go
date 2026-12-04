@@ -134,13 +134,13 @@ func TestCollectRejectsSymlinks(t *testing.T) {
 	if err := os.Symlink(file, filepath.Join(root, "packages", "link.tgz")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := collect(root, map[string]string{"fjord": "NerdsWhoFish/fjord"}); err == nil {
+	if _, err := collect(root, map[string]string{"fjord": "NerdsWhoFish/fjord"}, nil); err == nil {
 		t.Fatal("accepted symlink")
 	}
 }
 
-func TestImmutableRejectsRemovalAndReplacement(t *testing.T) {
-	root := t.TempDir()
+func initGitFixture(t *testing.T, root string) func(...string) string {
+	t.Helper()
 	git := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
@@ -154,6 +154,12 @@ func TestImmutableRejectsRemovalAndReplacement(t *testing.T) {
 	git("init", "-b", "main")
 	git("config", "user.name", "Test")
 	git("config", "user.email", "test@example.invalid")
+	return git
+}
+
+func TestImmutableRejectsRemovalAndReplacement(t *testing.T) {
+	root := t.TempDir()
+	git := initGitFixture(t, root)
 	target := filepath.Join(root, "packages", "fjord", "fjord-1.0.0.tgz")
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		t.Fatal(err)
@@ -164,20 +170,82 @@ func TestImmutableRejectsRemovalAndReplacement(t *testing.T) {
 	git("add", ".")
 	git("commit", "-m", "initial")
 	base := git("rev-parse", "HEAD")
-	if err := immutable(root, base); err != nil {
+	if _, err := immutable(root, base); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(target, []byte("changed"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := immutable(root, base); err == nil {
+	if _, err := immutable(root, base); err == nil {
 		t.Fatal("accepted replacement")
 	}
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
-	if err := immutable(root, base); err == nil {
+	if _, err := immutable(root, base); err == nil {
 		t.Fatal("accepted removal")
+	}
+}
+
+func TestPublisherChangePreservesHistoricalArchives(t *testing.T) {
+	root := t.TempDir()
+	git := initGitFixture(t, root)
+	registry := filepath.Join(root, "publishers.json")
+	if err := os.WriteFile(registry, []byte(`{"fjord":"NerdsWhoFish/fjord"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	historical := archiveFixture(t, "fjord-1.0.0.tgz", []fixtureEntry{{name: "fjord/Chart.yaml", body: chart}}, time.Time{})
+	args := []string{"--root", root}
+	if err := run(append(args, "--import", historical, "--source", "NerdsWhoFish/fjord")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-m", "publish original chart")
+	previous := git("rev-parse", "HEAD")
+	if err := os.WriteFile(registry, []byte(`{"fjord":"NerdsWhoFish/fjord-next"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(append(args, "--base", previous)); err != nil {
+		t.Fatalf("validate registry change: %v", err)
+	}
+	git("add", "publishers.json")
+	git("commit", "-m", "change publisher")
+	// The manual sync uses the checked-out commit without a push event base.
+	args = append(args, "--base", git("rev-parse", "HEAD"))
+	output := t.TempDir()
+	if err := run(append(args, "--output", output)); err != nil {
+		t.Fatalf("collect historical version after registry change: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(output, filepath.Base(historical))); err != nil {
+		t.Fatal(err)
+	}
+
+	oldPublisherChart := strings.Replace(chart, "1.0.0", "1.1.0", 1)
+	oldPublisher := archiveFixture(t, "fjord-1.1.0.tgz", []fixtureEntry{{name: "fjord/Chart.yaml", body: oldPublisherChart}}, time.Time{})
+	if err := run(append(args, "--import", oldPublisher, "--source", "NerdsWhoFish/fjord")); err == nil || !strings.Contains(err.Error(), "publisher is not allowed") {
+		t.Fatalf("import with former publisher: %v", err)
+	}
+	if err := run(append(args, "--import", oldPublisher, "--source", "NerdsWhoFish/fjord-next")); err == nil || !strings.Contains(err.Error(), "sources must include") {
+		t.Fatalf("import with former source metadata: %v", err)
+	}
+	data, err := os.ReadFile(oldPublisher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "packages", "fjord", filepath.Base(oldPublisher))
+	if err := os.WriteFile(target, data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(args); err == nil || !strings.Contains(err.Error(), "sources must include") {
+		t.Fatalf("collect new version with former source metadata: %v", err)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	newPublisherChart := strings.Replace(oldPublisherChart, "NerdsWhoFish/fjord", "NerdsWhoFish/fjord-next", 1)
+	newPublisher := archiveFixture(t, "fjord-1.1.0.tgz", []fixtureEntry{{name: "fjord/Chart.yaml", body: newPublisherChart}}, time.Time{})
+	if err := run([]string{"--root", root, "--import", newPublisher, "--source", "NerdsWhoFish/fjord-next"}); err != nil {
+		t.Fatalf("import with active publisher and matching source metadata: %v", err)
 	}
 }
 

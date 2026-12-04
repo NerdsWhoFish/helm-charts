@@ -55,7 +55,7 @@ func run(args []string) error {
 	root := f.String("root", ".", "repository directory")
 	archive := f.String("import", "", "archive to import")
 	source := f.String("source", "", "publishing GitHub repository")
-	base := f.String("base", "", "previous Git commit to enforce immutability")
+	base := f.String("base", "", "trusted Git commit containing previously accepted packages")
 	output := f.String("output", "", "copy validated packages into this empty directory")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -67,22 +67,32 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	accepted := *base
+	if accepted == "" && *archive != "" {
+		// Publisher actions import into a checkout of the target branch.
+		head, err := exec.Command("git", "-C", *root, "rev-parse", "--verify", "HEAD").Output()
+		if err == nil {
+			accepted = strings.TrimSpace(string(head))
+		}
+	}
+	var historical map[string]bool
+	if accepted != "" && accepted != strings.Repeat("0", 40) {
+		historical, err = immutable(*root, accepted)
+		if err != nil {
+			return err
+		}
+	}
 	if *archive != "" {
-		if _, err := collect(*root, publishers); err != nil {
+		if _, err := collect(*root, publishers, historical); err != nil {
 			return err
 		}
 		if err := importArchive(*root, *archive, *source, publishers); err != nil {
 			return err
 		}
 	}
-	archives, err := collect(*root, publishers)
+	archives, err := collect(*root, publishers, historical)
 	if err != nil {
 		return err
-	}
-	if *base != "" && *base != strings.Repeat("0", 40) {
-		if err := immutable(*root, *base); err != nil {
-			return err
-		}
 	}
 	if *output != "" {
 		if entries, err := os.ReadDir(*output); err == nil && len(entries) != 0 {
@@ -318,7 +328,7 @@ func contentDigest(file string) ([32]byte, error) {
 	return sha256.Sum256(data), nil
 }
 
-func collect(root string, publishers map[string]string) ([]string, error) {
+func collect(root string, publishers map[string]string, historical map[string]bool) ([]string, error) {
 	dir := filepath.Join(root, "packages")
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -335,11 +345,13 @@ func collect(root string, publishers map[string]string) ([]string, error) {
 		if err != nil {
 			return fmt.Errorf("validate %s: %w", filepath.Base(file), err)
 		}
-		if err := authorize(meta, "", publishers); err != nil {
-			return err
-		}
 		if filepath.Dir(file) != filepath.Join(dir, meta.Name) {
 			return errors.New("package is not in its chart directory")
+		}
+		if !historical[file] {
+			if err := authorize(meta, "", publishers); err != nil {
+				return fmt.Errorf("validate %s: %w", filepath.Base(file), err)
+			}
 		}
 		archives = append(archives, file)
 		return nil
@@ -347,33 +359,43 @@ func collect(root string, publishers map[string]string) ([]string, error) {
 	return archives, err
 }
 
-func immutable(root, base string) error {
+func immutable(root, base string) (map[string]bool, error) {
 	if !revision.MatchString(base) {
-		return errors.New("base must be a full Git commit SHA")
+		return nil, errors.New("base must be a full Git commit SHA")
 	}
 	cmd := exec.Command("git", "-C", root, "ls-tree", "-r", "--name-only", "-z", base, "--", "packages/")
 	out, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("read previous package tree: %w", err)
+		return nil, fmt.Errorf("read previous package tree: %w", err)
 	}
+	historical := make(map[string]bool)
 	for _, name := range strings.Split(string(out), "\x00") {
 		if name == "" {
 			continue
 		}
 		if path.Clean(name) != name || !strings.HasPrefix(name, "packages/") {
-			return errors.New("invalid historical package path")
+			return nil, errors.New("invalid historical package path")
 		}
 		prior, err := exec.Command("git", "-C", root, "show", base+":"+name).Output()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		current, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		file := filepath.Join(root, filepath.FromSlash(name))
+		info, err := os.Lstat(file)
 		if err != nil {
-			return errors.New("published chart cannot be removed")
+			return nil, errors.New("published chart cannot be removed")
+		}
+		if !info.Mode().IsRegular() || info.Size() > maxArchive {
+			return nil, errors.New("archive must be a regular file of at most 10 MiB")
+		}
+		current, err := os.ReadFile(file)
+		if err != nil {
+			return nil, errors.New("published chart cannot be removed")
 		}
 		if sha256.Sum256(prior) != sha256.Sum256(current) {
-			return errors.New("published chart cannot be changed")
+			return nil, errors.New("published chart cannot be changed")
 		}
+		historical[file] = true
 	}
-	return nil
+	return historical, nil
 }
