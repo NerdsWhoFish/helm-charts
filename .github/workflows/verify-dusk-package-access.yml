@@ -1,0 +1,42 @@
+name: Verify Dusk package access
+
+on:
+  push:
+    branches: [consolidate/check-dusk-package-access]
+
+permissions:
+  packages: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DIGEST: sha256:922e4e2e7fbdfacc27557b93f9eaf6c0b1f8500363d1d1a8b4692bada0d59141
+      MEDIA_TYPE: application/vnd.oci.image.manifest.v1+json
+    steps:
+      - name: Retry writing the existing manifest by digest
+        run: |
+          manifest="$RUNNER_TEMP/dusk-manifest.json"
+          manifest_url="https://ghcr.io/v2/nerdswhofish/charts/dusk/manifests/$DIGEST"
+          token_url=https://ghcr.io/token
+          scope=repository:nerdswhofish/charts/dusk
+
+          reader=$(curl -fsSG "$token_url" --data-urlencode service=ghcr.io \
+            --data-urlencode "scope=$scope:pull" | jq -er '.token')
+          printf 'header = "Authorization: Bearer %s"\n' "$reader" | \
+            curl -fsS --config - --header "Accept: $MEDIA_TYPE" "$manifest_url" --output "$manifest"
+          printf '%s  %s\n' "${DIGEST#sha256:}" "$manifest" | sha256sum --check --status
+
+          writer=$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GHCR_TOKEN" | \
+            curl -fsSG --config - "$token_url" --data-urlencode service=ghcr.io \
+            --data-urlencode "scope=$scope:pull,push" | jq -er '.token')
+          result=$(printf 'header = "Authorization: Bearer %s"\n' "$writer" | \
+            curl -fsS --config - --request PUT --header "Content-Type: $MEDIA_TYPE" \
+            --data-binary "@$manifest" --output /dev/null --write-out '%{http_code}' "$manifest_url")
+          if [[ "$result" != 201 ]]; then
+            echo "::error::Expected HTTP 201, received $result."
+            exit 1
+          fi
+          echo "GHCR accepted the byte-identical manifest at its existing digest."
