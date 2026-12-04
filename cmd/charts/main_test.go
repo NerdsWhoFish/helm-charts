@@ -216,8 +216,16 @@ func TestPublisherChangePreservesHistoricalArchives(t *testing.T) {
 	if err := run(append(args, "--output", output)); err != nil {
 		t.Fatalf("collect historical version after registry change: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(output, filepath.Base(historical))); err != nil {
+	original, err := os.ReadFile(historical)
+	if err != nil {
 		t.Fatal(err)
+	}
+	staged, err := os.ReadFile(filepath.Join(output, filepath.Base(historical)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(staged, original) {
+		t.Fatal("staged historical archive differs from the original bytes")
 	}
 
 	oldPublisherChart := strings.Replace(chart, "1.0.0", "1.1.0", 1)
