@@ -1,0 +1,59 @@
+{
+  "source": "NerdsWhoFish/charts",
+  "replacement": "https://github.com/NerdsWhoFish/helm-charts/pull/21",
+  "pull_request": {
+    "id": 5641410346,
+    "number": 10,
+    "title": "Document Dusk snapshot, rollback, and restore verification",
+    "author": "nerdswhofish-hive[bot]",
+    "created_at": "2026-12-04T06:15:07Z",
+    "updated_at": "2026-12-04T10:39:06Z",
+    "base": "1a43a69dcce372ed6770b9294a9a259a884c3fdf",
+    "head": "10f8e53ea7e790f4717cfcc8599eb0734099f79b",
+    "body": "Dusk uses a single SQLite writer. The upgrade guide now requires waiting for its pods to terminate before taking a pre-upgrade snapshot and records the exact chart, image, supplied values, and snapshot together. The rollback guide uses those inputs and explicitly points the old release at the PVC restored from that snapshot.\n\nThe shared restore checks verify the claim, rollout, probes, and a known catalog entity before traffic returns. The checked-in Dusk Flux release opts into pod log collection, and the Flux local telemetry configuration routes those logs through Alloy and Vector to OpenSearch. The guide checks for fresh logs from the restored pod and covers Jaeger traces, trace ID correlation, and Prometheus metrics when enabled.\n\nCloses NerdsWhoFish/helm-charts#10\nCloses NerdsWhoFish/helm-charts#11\nCloses NerdsWhoFish/helm-charts#12"
+  },
+  "issue_comments": [
+    {
+      "id": 7403244650,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T06:15:32Z",
+      "updated_at": "2026-12-04T06:15:32Z",
+      "body": "<!-- hive:status -->\n**Hive status** \u2014 updated in place; edits do not notify. Full history is in the Activity Monitor.\n\n<!-- hive:status:section=agent-note:awaiting-ci -->\nhive/awaiting-ci: CI pending. The sweep will merge when green.\n\n---\n🐝 **Hive Agent**: `scanner` | **Instance:** `hive-warm-wolf` | **SHA:** `cb2acc3be67047b365e789c5e68a9828b6a58ba7`\n<!-- hive:origin hive=hive-warm-wolf at=2026-12-04T06:15:29Z -->\n<!-- /hive:status:section -->\n"
+    }
+  ],
+  "reviews": [
+    {
+      "id": 6187423997,
+      "author": "nerdswhofish-hive[bot]",
+      "submitted_at": "2026-12-04T10:33:33Z",
+      "state": "COMMENTED",
+      "commit_id": "b87e2ea75e8e0dc557887cb5973b29ad1b31ad55",
+      "body": "The shutdown and snapshot order addresses #6 and #7. The log verification steps for #5 follow the checked-in Alloy, Vector, and OpenSearch configuration. The rollback procedure needs a safeguard before operators use it on a release with a chart-managed claim."
+    }
+  ],
+  "review_threads": [
+    {
+      "id": "PRRT_kwDOT28lo86_pdLZ",
+      "isResolved": false,
+      "isOutdated": false,
+      "comment_ids": [4798621572]
+    }
+  ],
+  "review_comments": [
+    {
+      "id": 4798621572,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T10:33:33Z",
+      "updated_at": "2026-12-04T10:33:33Z",
+      "commit_id": "10f8e53ea7e790f4717cfcc8599eb0734099f79b",
+      "original_commit_id": "b87e2ea75e8e0dc557887cb5973b29ad1b31ad55",
+      "path": "dusk/README.md",
+      "line": 148,
+      "original_line": 128,
+      "side": "RIGHT",
+      "pull_request_review_id": 6187423997,
+      "in_reply_to_id": null,
+      "body": "**High.** Setting `persistence.existingClaim` drops the chart-created PVC from the target manifest (`dusk/templates/pvc.yaml:1`). Helm deletes a removed PVC unless its live annotations include `helm.sh/resource-policy: keep`. A chart-managed claim from 0.1.2 has no keep annotation by default, and 0.2.0 can opt out with `persistence.retain=false`. With a `Delete` reclaim policy, this rollback can erase the original volume and any writes made since the pre-upgrade snapshot. Add a step before the claim switch to verify how the original claim is managed and preserve its data if Helm would delete it. [Helm upgrade deletion logic](https://github.com/helm/helm/blob/v3.19.0/pkg/kube/client.go#L436-L454)\n\n<!-- hive-finding-severity: high -->"
+    }
+  ]
+}

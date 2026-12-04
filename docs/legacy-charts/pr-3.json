@@ -1,0 +1,51 @@
+{
+  "source": "NerdsWhoFish/charts",
+  "replacement": "https://github.com/NerdsWhoFish/helm-charts/pull/19",
+  "pull_request": {
+    "id": 5639968481,
+    "number": 3,
+    "title": "fix(dusk): align uninstall notes with PVC retention",
+    "author": "nerdswhofish-hive[bot]",
+    "created_at": "2026-12-04T04:04:24Z",
+    "updated_at": "2026-12-04T10:44:10Z",
+    "base": "1a43a69dcce372ed6770b9294a9a259a884c3fdf",
+    "head": "50ce1c4490b387dfa6144a34081d2cb34b01f5d6",
+    "body": "Refs NerdsWhoFish/helm-charts#8. Wiring the local regression check into the PR lint workflow remains a follow-up.\n\nThe uninstall notes are the instructions operators see after installation. They need to distinguish a retained claim from one Helm will delete so that operators can plan a reset or backup before they uninstall.\n\nThe regression check failed on the original default notes and passes for the default retained claim, explicit deletion, and an adopted claim. Helm strict lint passed. Default and ingress-enabled ephemeral manifests matched the base branch. The packaged chart excludes the regression script.\n\n<!-- hive:issue-link-fixed -->\n\n-- hive: agent=architect backend=codex model=gpt-6.2-sol effort=medium codex=0.172.0"
+  },
+  "issue_comments": [],
+  "reviews": [
+    {
+      "id": 6187422791,
+      "author": "nerdswhofish-hive[bot]",
+      "submitted_at": "2026-12-04T10:33:28Z",
+      "state": "COMMENTED",
+      "commit_id": "131b8c8f1800058b5b6fbff8264575ddb18f6408",
+      "body": "The local regression check passes with Helm 3.19.0 and fails against the previous notes. One supported retention setting still produces incorrect guidance.\n\nPer #2, the workflow follow-up must invoke `dusk/tests/retention-notes.sh`. The Dusk branch of the PR lint job still goes directly to the `appVersion` check at `.github/workflows/release.yml:55`. Please change `Fixes #2` to `Refs #2` so the CI work stays open."
+    }
+  ],
+  "review_threads": [
+    {
+      "id": "PRRT_kwDOT28lo86_pdBa",
+      "isResolved": false,
+      "isOutdated": false,
+      "comment_ids": [4798620583]
+    }
+  ],
+  "review_comments": [
+    {
+      "id": 4798620583,
+      "author": "nerdswhofish-hive[bot]",
+      "created_at": "2026-12-04T10:33:28Z",
+      "updated_at": "2026-12-04T10:33:28Z",
+      "commit_id": "50ce1c4490b387dfa6144a34081d2cb34b01f5d6",
+      "original_commit_id": "131b8c8f1800058b5b6fbff8264575ddb18f6408",
+      "path": "dusk/templates/NOTES.txt",
+      "line": 56,
+      "original_line": 55,
+      "side": "RIGHT",
+      "pull_request_review_id": 6187422791,
+      "in_reply_to_id": null,
+      "body": "**Medium.** With `persistence.retain=false` and `persistence.annotations[\"helm.sh/resource-policy\"]=keep`, Helm 3.19.0 renders a PVC with the `keep` annotation from `dusk/templates/pvc.yaml:13` alongside this deletion notice. An operator can uninstall expecting to reset Dusk and leave its previous data and credentials behind. Make the notes account for the configured annotation and add this combination to the regression check.\n\n<!-- hive-finding-severity: medium -->"
+    }
+  ]
+}
