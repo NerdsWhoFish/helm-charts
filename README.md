@@ -67,9 +67,10 @@ Requires Go 1.27.3 and Helm 3.19.0 or later.
 
 ```sh
 GOWORK=off go test -race ./...
-GOWORK=off go run ./cmd/charts --output dist
+GOWORK=off go run ./cmd/charts --base "$(git rev-parse origin/main)" --output dist
 helm repo index dist --url https://charts.nerdswhofish.com
 ```
 
 `dist` must be empty before generating it.
+Use the accepted main commit as the base so unchanged released packages keep their original sources when a publisher changes.
 CI also checks package immutability against the previous commit and runs `helm lint --strict`.

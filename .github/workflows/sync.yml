@@ -41,6 +41,10 @@ jobs:
           PREVIOUS: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          # Manual runs use the checked-out main commit as the accepted package tree.
+          if [[ -z "$PREVIOUS" ]]; then
+            PREVIOUS="$(git rev-parse HEAD)"
+          fi
           go run ./cmd/charts --base "$PREVIOUS" --output dist
           for package in dist/*.tgz; do
             test -f "$package" || continue
