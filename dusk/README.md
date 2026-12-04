@@ -112,9 +112,29 @@ version, image reference, and saved values together for rollback.
 
 To roll back after the upgraded Dusk has started, take it out of service and
 repeat the shutdown and termination wait before restoring the pre-upgrade
-snapshot to a PVC in the release namespace. The previous Helm revision can
-reference the original claim, which the newer Dusk may have modified. Redeploy
-the prior chart and image using the saved values and set
+snapshot to a separate PVC in the release namespace. The previous Helm revision
+can reference the original claim, which the newer Dusk may have modified.
+
+Before switching claims, set `original_claim` to the PVC named in the upgraded
+Deployment's `data` volume. Check the current release manifest with
+`helm get manifest RELEASE --namespace NAMESPACE`. If it includes that PVC,
+set the keep annotation on the live claim and read it back.
+Setting `persistence.existingClaim` removes
+the chart-managed PVC from the target manifest. Helm can then delete the claim
+unless the live annotation is set, and a `Delete` reclaim policy can destroy
+the volume and any writes made since the snapshot.
+
+```zsh
+kubectl --namespace "$namespace" annotate pvc "$original_claim" \
+  helm.sh/resource-policy=keep --overwrite
+kubectl --namespace "$namespace" get pvc "$original_claim" \
+  -o 'jsonpath={.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
+```
+
+Proceed only after the readback prints `keep` for the chart-managed claim.
+Keep GitOps reconciliation paused through this check.
+
+Redeploy the prior chart and image using the saved values and set
 `persistence.existingClaim` to the restored claim. For a release operated
 directly with Helm, use the recorded names and versions in this command.
 
