@@ -74,6 +74,38 @@ Job logs contain operation status and package counts.
 A failed sync can be rerun; an upload failure leaves the previous index available.
 Run the manual workflow after rotating credentials or repairing access.
 
+### Recover from a public verification failure
+
+Check the failed step in the workflow run. A failure in **Publish archives, then index**
+points to the R2 checks or uploads. If that step succeeded and **Verify public
+repository** failed, the index upload already completed. Refresh Helm's cache and
+list the versions available to clients.
+
+```sh
+helm repo add nerdswhofish https://charts.nerdswhofish.com --force-update
+helm repo update nerdswhofish
+helm search repo nerdswhofish/fjord --versions
+```
+
+To check a specific archive, compare the public download with the package committed
+in the Git revision used by the sync run. Run the following from a checkout of that revision.
+
+```sh
+git show HEAD:packages/fjord/fjord-1.1.2.tgz > expected-fjord.tgz
+curl --fail --silent --show-error \
+  https://charts.nerdswhofish.com/fjord-1.1.2.tgz --output public-fjord.tgz
+cmp expected-fjord.tgz public-fjord.tgz
+```
+
+Check the public endpoint and the cache rules for `/index.yaml` if discovery is
+stale. After correcting the cause, dispatch **Sync charts to R2** from `main`
+and confirm that **Verify public repository** succeeds.
+
+If a released chart is faulty, consumers can use `helm rollback` to return an
+existing release to a known-good revision, or pin a known-good chart version with
+`--version` when installing. Publish the correction as a new chart version and
+keep the existing archives immutable.
+
 ## Validate locally
 
 Requires Go 1.27.3 and Helm 3.19.0 or later.

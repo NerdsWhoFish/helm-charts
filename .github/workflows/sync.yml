@@ -61,14 +61,4 @@ jobs:
           R2_BUCKET: ${{ vars.R2_BUCKET }}
         run: bash scripts/sync.sh
       - name: Verify public repository
-        run: |
-          set -euo pipefail
-          helm repo add nerdswhofish https://charts.nerdswhofish.com --force-update
-          helm repo update nerdswhofish
-          for package in dist/*.tgz; do
-            test -f "$package" || continue
-            curl --fail --silent --show-error --retry 3 \
-              "https://charts.nerdswhofish.com/$(basename "$package")" \
-              --output "$RUNNER_TEMP/downloaded-chart.tgz"
-            cmp "$package" "$RUNNER_TEMP/downloaded-chart.tgz"
-          done
+        run: bash scripts/verify-public.sh
