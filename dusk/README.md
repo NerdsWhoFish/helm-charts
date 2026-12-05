@@ -42,6 +42,24 @@ Back up the Secret separately because the PVC is useless without the encryption 
 Restore the snapshot as a PVC, recreate the Secret with the same values, set `persistence.existingClaim`, and install the same chart and image versions that made the backup.
 Verify health, readiness, and a known catalog entity before upgrading.
 
+### Verify telemetry delivery after restore
+
+Confirm with the cluster's observability operator that the restored release's logs are collected by the approved in-cluster OpenTelemetry Collector and delivered to OpenSearch.
+Identify the enabled signals, the backend views, and the workload identity fields used by that collection path before starting the check.
+
+1. Record the restore start time in UTC and the restored pod's namespace, name, and UID.
+   After Dusk is ready, perform a safe operation that is known to emit a log and record when it ran.
+2. In OpenSearch, filter by namespace and pod name, and by pod UID where available.
+   Use the log's event timestamp to limit results to the restore window, then find a fresh record from the operation you performed.
+   Allow for the collector's normal delivery delay before investigating a missing record.
+3. If the release collects traces, find a fresh span in Jaeger for the restored workload within the same window.
+   When both signals are collected and the log carries a trace ID, use that ID to open the matching trace and confirm that it contains the expected Dusk span.
+4. If the release collects metrics, use Prometheus to confirm a fresh sample in the same window.
+   Select the restored workload using the namespace and pod labels available on the series and check the sample timestamp.
+
+Record which signals were verified, which were disabled, and any enabled signals whose delivery could not be verified.
+Confirm delivery for logs and any other enabled signals before proceeding with the upgrade.
+
 ## Upgrade and rollback
 
 Inspect `helm show chart oci://ghcr.io/nerdswhofish/charts/dusk` to see which exact image tag `appVersion` targets.
