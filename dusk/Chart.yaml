@@ -4,7 +4,7 @@ description: The internal developer platform for homelabbers
 type: application
 # version is the chart version, appVersion is the Dusk release it defaults to.
 # They move independently: a chart-only fix bumps version alone.
-version: 0.2.0
+version: 0.2.1
 appVersion: "1.4.1"
 home: https://github.com/NerdsWhoFish/dusk
 sources:
