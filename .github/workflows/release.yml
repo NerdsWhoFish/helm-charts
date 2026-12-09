@@ -47,6 +47,15 @@ jobs:
           helm lint --strict dusk
           bash dusk/tests/retention-notes.sh
           helm template dusk --set ingress.enabled=true --set persistence.enabled=false > /dev/null
+          restored=$(helm template dusk --set-string persistence.existingClaim=dusk-restored-data)
+          if grep -q '^kind: PersistentVolumeClaim$' <<< "$restored"; then
+            echo "::error::Dusk restore must reuse the supplied claim without creating a PVC"
+            exit 1
+          fi
+          if ! grep -Eq '^[[:space:]]+claimName: dusk-restored-data$' <<< "$restored"; then
+            echo "::error::Dusk restore Deployment must mount dusk-restored-data"
+            exit 1
+          fi
           app=$(yq '.appVersion' dusk/Chart.yaml)
           grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' <<< "$app"
 
