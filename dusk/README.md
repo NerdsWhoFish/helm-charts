@@ -36,7 +36,7 @@ The Deployment uses `Recreate`, so two versions never mount the single-writer vo
 
 ## Backup and restore
 
-Scale the Deployment to zero and take a consistent PVC snapshot with the cluster's storage system.
+Scale the Deployment to zero, wait for its pod to terminate, and take a consistent PVC snapshot with the cluster's storage system.
 Back up the Secret separately because the PVC is useless without the encryption key and the key should not live in the archive it unlocks.
 
 Restore the snapshot as a PVC, recreate the Secret with the same values, set `persistence.existingClaim`, and install the same chart and image versions that made the backup.
@@ -62,8 +62,34 @@ Confirm delivery for logs and any other enabled signals before proceeding with t
 
 ## Upgrade and rollback
 
-Inspect `helm show chart oci://ghcr.io/nerdswhofish/charts/dusk` to see which exact image tag `appVersion` targets.
-Take a PVC snapshot, then use `helm upgrade` with the same required values.
+The examples use release `dusk` in namespace `dusk`. Substitute your release and namespace.
 
-Rollback requires both the previous Helm revision and the matching pre-upgrade PVC snapshot.
-Do not point an older Dusk image at a volume already opened by a newer one because Dusk provides no backward-migration contract.
+### Upgrade
+
+1. Use `helm history dusk --namespace dusk` to record the running release revision and chart version. Inspect the running Deployment to record its Dusk image repository and tag. The chart defaults the tag to `appVersion` unless the release sets `image.tag`.
+2. Save the running release's user-supplied values and record the PVC mounted by the Deployment's `data` volume. Keep the values with the backup and preserve the referenced Secret separately as described in [Backup and restore](#backup-and-restore).
+
+   ```sh
+   helm get values dusk --namespace dusk --output yaml > dusk-pre-upgrade-values.yaml
+   ```
+
+3. Take Dusk out of service, scale its Deployment to zero, and wait for all its pods to terminate so the SQLite writer has stopped. Snapshot the recorded PVC with your storage system. Wait for the snapshot to be ready for restore and record its identifier alongside the chart and image versions.
+4. Inspect the target chart with `helm show chart oci://ghcr.io/nerdswhofish/charts/dusk --version "$TARGET_CHART_VERSION"`. Use `helm upgrade` with that chart version and the intended values, including one replica. If your values override `image.tag`, set it to the intended upgrade tag.
+5. Confirm the upgraded pod is ready and a known catalog entity is readable before returning Dusk to service.
+
+### Roll back to a restored PVC
+
+1. Keep Dusk out of service. Scale the current Deployment to zero and wait for all its pods to terminate before restoring the matching pre-upgrade snapshot as a new PVC in the release namespace. Make sure the Secret referenced by the saved values supplies the original encryption key.
+2. Redeploy the same release using the saved chart version, release values, and Dusk image tag. Set `PREVIOUS_CHART_VERSION` and `PREVIOUS_IMAGE_TAG` to the recorded versions and `RESTORED_PVC` to the new claim name. A Helm rollback would reapply the old claim reference, which can point the old image at data already opened by the newer image.
+
+   ```sh
+   helm upgrade dusk oci://ghcr.io/nerdswhofish/charts/dusk \
+     --namespace dusk \
+     --version "$PREVIOUS_CHART_VERSION" \
+     --reset-values --values dusk-pre-upgrade-values.yaml \
+     --set-string image.tag="$PREVIOUS_IMAGE_TAG" \
+     --set-string persistence.existingClaim="$RESTORED_PVC" \
+     --wait
+   ```
+
+3. Inspect the new pod to confirm its `data` volume references the restored PVC and mounts it at the configured Dusk data directory. Check that the Deployment rollout succeeded and the pod is ready, then verify that a known catalog entity from the snapshot is readable before returning Dusk to service.
